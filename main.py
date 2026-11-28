@@ -24,6 +24,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run end-to-end training, evaluation, and sample predictions (default if no flag)",
     )
     parser.add_argument("--epochs", type=int, default=15, help="Number of training epochs")
+    parser.add_argument(
+        "--patience",
+        type=int,
+        default=0,
+        help="Stop early when val macro-F1 has not improved for this many epochs (0 disables)",
+    )
     parser.add_argument("--batch-size", type=int, default=32, help="Mini-batch size")
     parser.add_argument("--lr", type=float, default=2e-3, help="AdamW learning rate")
     parser.add_argument(
@@ -80,6 +86,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             learning_rate=args.lr,
             checkpoint_path=args.checkpoint,
             seed=args.seed,
+            patience=args.patience,
         )
     except ValueError as exc:
         parser.error(str(exc))

@@ -88,6 +88,7 @@ python main.py --demo
 | Flag | Default | Meaning |
 |---|---:|---|
 | `--epochs` | `15` | Number of training epochs |
+| `--patience` | `0` | Stop early when val macro-F1 has not improved for this many epochs (`0` disables; best-epoch weights are still restored) |
 | `--batch-size` | `32` | Mini-batch size |
 | `--lr` | `2e-3` | AdamW learning rate (must be finite and `> 0`) |
 | `--checkpoint` | `outputs/fusion_transformer.pt` | Checkpoint path used for saving and loading |

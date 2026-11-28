@@ -216,6 +216,7 @@ class Pipeline:
         val_losses: List[float] = []
         best_val_f1 = -1.0
         best_state: Optional[Dict[str, torch.Tensor]] = None
+        epochs_without_improvement = 0
 
         for epoch in range(1, self.config.num_epochs + 1):
             self.model.train()
@@ -243,6 +244,11 @@ class Pipeline:
             train_losses.append(train_loss)
             val_losses.append(val_loss)
 
+            if val_metrics["macro_f1"] > best_val_f1:
+                epochs_without_improvement = 0
+            else:
+                epochs_without_improvement += 1
+
             if val_metrics["macro_f1"] >= best_val_f1:
                 best_val_f1 = val_metrics["macro_f1"]
                 best_state = {
@@ -260,6 +266,17 @@ class Pipeline:
                 val_metrics["macro_f1"],
                 val_metrics["roc_auc"],
             )
+
+            if (
+                self.config.patience > 0
+                and epochs_without_improvement >= self.config.patience
+            ):
+                logger.info(
+                    "Early stopping at epoch %02d (no val macro_f1 improvement for %d epochs)",
+                    epoch,
+                    self.config.patience,
+                )
+                break
 
         if best_state is not None:
             self.model.load_state_dict({k: v.to(self.device) for k, v in best_state.items()})

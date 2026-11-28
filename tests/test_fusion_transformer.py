@@ -574,3 +574,43 @@ class TestCLIUsageErrors:
             cli_main(["--lr", "nan"])
         assert excinfo.value.code == 2
         assert "learning_rate must be finite" in capsys.readouterr().err
+
+
+class TestEarlyStopping:
+    def test_patience_stops_plateaued_training(self, monkeypatch) -> None:
+        from src.pipeline import Pipeline
+
+        config = Config(num_epochs=10, patience=2, batch_size=16)
+        pipeline = Pipeline(config)
+        constant = (
+            0.5,
+            {"macro_f1": 0.5, "accuracy": 0.5, "roc_auc": 0.5, "precision": 0.5, "recall": 0.5},
+            None,
+        )
+        monkeypatch.setattr(Pipeline, "evaluate_loader", lambda self, loader: constant)
+        summary = pipeline.train()
+        assert len(summary.train_losses) == 3
+
+    def test_zero_patience_trains_all_epochs(self, monkeypatch) -> None:
+        from src.pipeline import Pipeline
+
+        config = Config(num_epochs=4, patience=0, batch_size=16)
+        pipeline = Pipeline(config)
+        constant = (
+            0.5,
+            {"macro_f1": 0.5, "accuracy": 0.5, "roc_auc": 0.5, "precision": 0.5, "recall": 0.5},
+            None,
+        )
+        monkeypatch.setattr(Pipeline, "evaluate_loader", lambda self, loader: constant)
+        summary = pipeline.train()
+        assert len(summary.train_losses) == 4
+
+    def test_negative_patience_is_rejected(self) -> None:
+        with pytest.raises(ValueError, match="patience must be >= 0"):
+            Config(patience=-1)
+
+    def test_cli_rejects_negative_patience(self, capsys) -> None:
+        with pytest.raises(SystemExit) as excinfo:
+            cli_main(["--patience", "-1"])
+        assert excinfo.value.code == 2
+        assert "patience" in capsys.readouterr().err

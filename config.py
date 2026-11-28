@@ -26,6 +26,7 @@ class Config:
     test_size: float = 0.15
     checkpoint_path: str = "outputs/fusion_transformer.pt"
     seed: int = 42
+    patience: int = 0
 
     def __post_init__(self) -> None:
         for name in ("dropout", "learning_rate", "weight_decay", "val_size", "test_size"):
@@ -47,6 +48,8 @@ class Config:
             raise ValueError(f"dim_feedforward must be >= 1, got {self.dim_feedforward}")
         if self.max_seq_len < 1:
             raise ValueError(f"max_seq_len must be >= 1, got {self.max_seq_len}")
+        if self.patience < 0:
+            raise ValueError(f"patience must be >= 0, got {self.patience}")
         if not 0.0 <= self.dropout < 1.0:
             raise ValueError(f"dropout must be in [0, 1), got {self.dropout}")
         if self.d_model % self.n_heads != 0:
