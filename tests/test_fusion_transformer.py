@@ -560,3 +560,17 @@ class TestSetSeed:
         a = torch.randn(4).tolist()
         set_seed(99)
         assert torch.randn(4).tolist() == a
+
+
+class TestCLIUsageErrors:
+    def test_invalid_gate_threshold_reports_clean_error(self, capsys) -> None:
+        with pytest.raises(SystemExit) as excinfo:
+            cli_main(["--min-macro-f1", "2.0"])
+        assert excinfo.value.code == 2
+        assert "min-macro-f1" in capsys.readouterr().err
+
+    def test_invalid_config_value_reports_clean_error(self, capsys) -> None:
+        with pytest.raises(SystemExit) as excinfo:
+            cli_main(["--lr", "nan"])
+        assert excinfo.value.code == 2
+        assert "learning_rate must be finite" in capsys.readouterr().err

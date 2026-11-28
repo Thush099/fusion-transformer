@@ -52,6 +52,9 @@ pip install -r requirements.txt
 
 ## Usage
 
+Invalid arguments (out-of-range `--min-macro-f1`, non-finite values such as `--lr nan`) exit
+with code `2` and a clean message before any training or evaluation runs.
+
 Train the model and save the best checkpoint (`outputs/fusion_transformer.pt`):
 
 ```bash

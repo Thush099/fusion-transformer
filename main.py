@@ -65,14 +65,24 @@ def exit_code_for(metrics: dict, min_macro_f1: Optional[float]) -> int:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Execute requested train, evaluate, or demo workflow."""
     setup_logger()
-    args = build_parser().parse_args(argv)
-    config = Config(
-        num_epochs=args.epochs,
-        batch_size=args.batch_size,
-        learning_rate=args.lr,
-        checkpoint_path=args.checkpoint,
-        seed=args.seed,
-    )
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.min_macro_f1 is not None and (
+        not math.isfinite(args.min_macro_f1) or not 0.0 <= args.min_macro_f1 <= 1.0
+    ):
+        parser.error(
+            f"--min-macro-f1 must be a finite value in [0, 1]; got {args.min_macro_f1!r}"
+        )
+    try:
+        config = Config(
+            num_epochs=args.epochs,
+            batch_size=args.batch_size,
+            learning_rate=args.lr,
+            checkpoint_path=args.checkpoint,
+            seed=args.seed,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
     pipeline = Pipeline(config)
 
     run_demo = args.demo or (not args.train and not args.evaluate)
