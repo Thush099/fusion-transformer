@@ -1,6 +1,6 @@
 """Training, evaluation, checkpoint serialization, and demo pipeline."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import logging
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -34,6 +34,7 @@ class TrainingSummary:
     val_metrics: Dict[str, float]
     test_metrics: Dict[str, float]
     checkpoint_path: str
+    val_history: List[Dict[str, float]] = field(default_factory=list)
 
 
 class Pipeline:
@@ -214,6 +215,7 @@ class Pipeline:
 
         train_losses: List[float] = []
         val_losses: List[float] = []
+        val_history: List[Dict[str, float]] = []
         best_val_f1 = -1.0
         best_state: Optional[Dict[str, torch.Tensor]] = None
         epochs_without_improvement = 0
@@ -243,6 +245,7 @@ class Pipeline:
             val_loss, val_metrics, _ = self.evaluate_loader(val_loader)
             train_losses.append(train_loss)
             val_losses.append(val_loss)
+            val_history.append(dict(val_metrics))
 
             if val_metrics["macro_f1"] > best_val_f1:
                 epochs_without_improvement = 0
@@ -296,6 +299,7 @@ class Pipeline:
         return TrainingSummary(
             train_losses=train_losses,
             val_losses=val_losses,
+            val_history=val_history,
             val_metrics=final_val_metrics,
             test_metrics=test_metrics,
             checkpoint_path=str(saved_path),

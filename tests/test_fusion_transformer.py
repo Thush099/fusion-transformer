@@ -360,6 +360,26 @@ def test_training_reduces_loss_and_beats_random_chance() -> None:
     assert summary.test_metrics["roc_auc"] > 0.85
 
 
+def test_training_retains_per_epoch_val_history() -> None:
+    """Per-epoch validation metrics are retained alongside the loss curves."""
+    cfg = Config(
+        d_model=32,
+        n_heads=4,
+        n_tabular_layers=1,
+        n_text_layers=1,
+        dim_feedforward=64,
+        num_samples=300,
+        batch_size=64,
+        num_epochs=3,
+        seed=42,
+    )
+    summary = Pipeline(cfg).train()
+
+    assert len(summary.val_history) == len(summary.train_losses) == len(summary.val_losses) == 3
+    for v in summary.val_history:
+        assert {"accuracy", "macro_f1", "roc_auc"} <= set(v.keys())
+
+
 def test_checkpoint_save_load_weights_only_roundtrip(tmp_path: Path) -> None:
     """Safe weights_only=True checkpoint save/load reproduces predictions identically."""
     ckpt_file = tmp_path / "fusion_test.pt"
@@ -449,6 +469,63 @@ def test_cli_train_evaluate_and_demo(tmp_path: Path) -> None:
     )
     assert "Demo Complete:" in proc.stdout
     assert "Sample Multimodal Predictions:" in proc.stdout
+
+
+def test_cli_exports_training_curves_csv(tmp_path: Path) -> None:
+    """--curves-csv writes one row per epoch with losses and validation metrics."""
+    ckpt = tmp_path / "curves_model.pt"
+    csv_path = tmp_path / "curves.csv"
+    assert (
+        cli_main(
+            [
+                "--train",
+                "--epochs",
+                "2",
+                "--batch-size",
+                "64",
+                "--checkpoint",
+                str(ckpt),
+                "--curves-csv",
+                str(csv_path),
+            ]
+        )
+        == 0
+    )
+    rows = csv_path.read_text().strip().splitlines()
+    assert rows[0] == "epoch,train_loss,val_loss,val_accuracy,val_macro_f1,val_roc_auc"
+    data = [row.split(",") for row in rows[1:]]
+    assert [r[0] for r in data] == ["1", "2"]
+    for r in data:
+        assert float(r[1]) >= 0.0  # train_loss
+        assert float(r[2]) >= 0.0  # val_loss
+        assert 0.0 <= float(r[4]) <= 1.0  # val_macro_f1
+
+
+def test_cli_curves_csv_requires_train(tmp_path: Path, capsys) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        cli_main(["--curves-csv", str(tmp_path / "c.csv")])
+    assert excinfo.value.code == 2
+    assert "--curves-csv requires --train" in capsys.readouterr().err
+
+
+def test_cli_curves_csv_write_failure_is_clean(tmp_path: Path, capsys) -> None:
+    blocked = tmp_path / "a-directory"
+    blocked.mkdir()
+    code = cli_main(
+        [
+            "--train",
+            "--epochs",
+            "1",
+            "--batch-size",
+            "64",
+            "--checkpoint",
+            str(tmp_path / "c.pt"),
+            "--curves-csv",
+            str(blocked),
+        ]
+    )
+    assert code == 2
+    assert "cannot write training-curves CSV" in capsys.readouterr().err
 
 
 def test_exit_code_no_threshold_always_succeeds() -> None:

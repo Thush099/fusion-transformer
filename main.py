@@ -1,11 +1,13 @@
 """CLI entry point for training, evaluating, and running the Fusion Transformer demo."""
 
 import argparse
+import csv
 import math
+import sys
 from typing import Optional, Sequence
 
 from config import Config
-from src.pipeline import Pipeline
+from src.pipeline import Pipeline, TrainingSummary
 from src.utils import setup_logger
 
 
@@ -40,6 +42,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
     parser.add_argument(
+        "--curves-csv",
+        "--curves_csv",
+        dest="curves_csv",
+        default=None,
+        help="With --train, write per-epoch training losses and validation metrics to a CSV for plotting.",
+    )
+    parser.add_argument(
         "--min-macro-f1",
         type=float,
         default=None,
@@ -68,6 +77,45 @@ def exit_code_for(metrics: dict, min_macro_f1: Optional[float]) -> int:
     return 1 if metrics["macro_f1"] < min_macro_f1 else 0
 
 
+CURVES_CSV_FIELDS = (
+    "epoch",
+    "train_loss",
+    "val_loss",
+    "val_accuracy",
+    "val_macro_f1",
+    "val_roc_auc",
+)
+
+
+def write_curves_csv(summary: TrainingSummary, path: str) -> None:
+    """Write one row per epoch of training losses and validation metrics for plotting."""
+    with open(path, "w", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(CURVES_CSV_FIELDS)
+        for i, (train_loss, val_loss) in enumerate(
+            zip(summary.train_losses, summary.val_losses), start=1
+        ):
+            v = summary.val_history[i - 1] if i - 1 < len(summary.val_history) else {}
+            writer.writerow(
+                [
+                    i,
+                    train_loss,
+                    val_loss,
+                    v.get("accuracy"),
+                    v.get("macro_f1"),
+                    v.get("roc_auc"),
+                ]
+            )
+
+
+def _export_curves(summary: TrainingSummary, path: str) -> Optional[str]:
+    try:
+        write_curves_csv(summary, path)
+    except OSError as exc:
+        return f"error: cannot write training-curves CSV '{path}': {exc}"
+    return None
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Execute requested train, evaluate, or demo workflow."""
     setup_logger()
@@ -79,6 +127,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         parser.error(
             f"--min-macro-f1 must be a finite value in [0, 1]; got {args.min_macro_f1!r}"
         )
+    if args.curves_csv and not args.train:
+        parser.error("--curves-csv requires --train")
     try:
         config = Config(
             num_epochs=args.epochs,
@@ -110,6 +160,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             f"test_acc={m['accuracy']:.4f}, precision={m['precision']:.4f}, "
             f"recall={m['recall']:.4f}, macro_f1={m['macro_f1']:.4f}, roc_auc={m['roc_auc']:.4f}"
         )
+        if args.curves_csv:
+            error = _export_curves(summary, args.curves_csv)
+            if error:
+                print(error, file=sys.stderr)
+                return 2
 
     if args.evaluate:
         m = pipeline.evaluate()

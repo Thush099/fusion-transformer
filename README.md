@@ -93,11 +93,26 @@ python main.py --demo
 | `--lr` | `2e-3` | AdamW learning rate (must be finite and `> 0`) |
 | `--checkpoint` | `outputs/fusion_transformer.pt` | Checkpoint path used for saving and loading |
 | `--seed` | `42` | Random seed |
+| `--curves-csv` | — | With `--train`, write per-epoch training losses and validation metrics to a CSV for plotting |
 
 ```bash
 python main.py --train --epochs 30 --batch-size 64 --lr 1e-3 --checkpoint outputs/run2.pt
 python main.py --evaluate --checkpoint outputs/run2.pt
 ```
+
+### Exporting training curves
+
+Pass `--curves-csv` with `--train` to write one row per epoch of the training and
+validation losses plus the per-epoch validation accuracy, macro-F1, and ROC-AUC — the
+curves the training loop records but otherwise reports only as a final summary — ready
+to plot loss and F1 over epochs:
+
+```bash
+python main.py --train --epochs 30 --curves-csv curves.csv
+```
+
+Each row is `epoch, train_loss, val_loss, val_accuracy, val_macro_f1, val_roc_auc`, so a
+training figure is a direct plot of these columns against `epoch`.
 
 ### Observed CLI Train & Evaluate Output
 
