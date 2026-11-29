@@ -418,6 +418,55 @@ def test_checkpoint_save_load_weights_only_roundtrip(tmp_path: Path) -> None:
     assert np.allclose(probs_before, probs_after, atol=1e-6)
 
 
+def test_load_checkpoint_rejects_invalid_checkpoint_files(tmp_path: Path) -> None:
+    """Corrupt, empty, and wrong-structure checkpoint files raise a clean ValueError naming the file."""
+    corrupt = tmp_path / "corrupt.pt"
+    corrupt.write_bytes(b"garbage not a checkpoint")
+    empty = tmp_path / "empty.pt"
+    empty.write_bytes(b"")
+    wrong_keys = tmp_path / "wrong_keys.pt"
+    torch.save({"not_a": "checkpoint"}, wrong_keys)
+
+    pipe = Pipeline()
+    for bad in (corrupt, empty, wrong_keys):
+        with pytest.raises(ValueError) as excinfo:
+            pipe.load_checkpoint(str(bad))
+        assert str(bad) in str(excinfo.value)
+        assert str(excinfo.value).startswith("Checkpoint file")
+
+
+def test_cli_evaluate_missing_checkpoint_reports_clean_error(tmp_path: Path, capsys) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        cli_main(["--evaluate", "--checkpoint", str(tmp_path / "nope.pt")])
+    assert excinfo.value.code == 2
+    err = capsys.readouterr().err
+    assert "Checkpoint not found" in err
+    assert "Traceback" not in err
+
+
+def test_cli_evaluate_invalid_checkpoint_reports_clean_error(tmp_path: Path, capsys) -> None:
+    bad = tmp_path / "bad.pt"
+    bad.write_bytes(b"garbage not a checkpoint")
+    with pytest.raises(SystemExit) as excinfo:
+        cli_main(["--evaluate", "--checkpoint", str(bad)])
+    assert excinfo.value.code == 2
+    err = capsys.readouterr().err
+    assert "Checkpoint file" in err and str(bad) in err
+    assert "Traceback" not in err
+
+
+def test_cli_train_checkpoint_write_failure_reports_clean_error(tmp_path: Path, capsys) -> None:
+    """Training to a checkpoint path that cannot be written reports a clean error."""
+    target_dir = tmp_path / "occupied"
+    target_dir.mkdir()
+    with pytest.raises(SystemExit) as excinfo:
+        cli_main(["--train", "--epochs", "1", "--batch-size", "64", "--checkpoint", str(target_dir)])
+    assert excinfo.value.code == 2
+    err = capsys.readouterr().err
+    assert "cannot write checkpoint" in err and str(target_dir) in err
+    assert "Traceback" not in err
+
+
 def test_tokenizer_synthetic_data_and_metrics() -> None:
     """Verify deterministic tokenizer behavior, balanced synthetic data, and sklearn metrics."""
     tok = TextTokenizer().fit(["alpha beta", "beta gamma"])

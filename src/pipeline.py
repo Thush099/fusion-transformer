@@ -3,6 +3,7 @@
 from dataclasses import asdict, dataclass, field
 import logging
 from pathlib import Path
+from pickle import UnpicklingError
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
@@ -23,6 +24,27 @@ from src.utils import (
 )
 
 logger = logging.getLogger(__name__)
+
+CHECKPOINT_REQUIRED_KEYS = (
+    "model_state_dict",
+    "config",
+    "vocab",
+    "scaler_mean",
+    "scaler_scale",
+)
+
+
+def _error_detail(exc: BaseException) -> str:
+    """Collapse an exception message to a short single line for user-facing errors.
+
+    Torch's ``weights_only`` failures embed a multi-line advisory; keeping the
+    first reasonably short line surfaces the actual cause instead.
+    """
+    for line in str(exc).splitlines():
+        line = line.strip()
+        if line and len(line) <= 120:
+            return line
+    return type(exc).__name__
 
 
 @dataclass
@@ -151,11 +173,13 @@ class Pipeline:
         return avg_loss, metrics, y_prob
 
     def save_checkpoint(self, path: Optional[str] = None) -> Path:
-        """Save model weights, config, vocabulary, and scaler statistics safely."""
+        """Save model weights, config, vocabulary, and scaler statistics safely.
+
+        Raises ``OSError`` when the checkpoint cannot be written.
+        """
         if self.model is None or self.tokenizer is None or self.standardizer is None:
             raise RuntimeError("Cannot save checkpoint before model, tokenizer, and scaler exist")
         target = Path(path or self.config.checkpoint_path)
-        target.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "model_state_dict": self.model.state_dict(),
             "config": asdict(self.config),
@@ -163,26 +187,57 @@ class Pipeline:
             "scaler_mean": list(self.standardizer.mean),
             "scaler_scale": list(self.standardizer.scale),
         }
-        torch.save(payload, target)
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            torch.save(payload, target)
+        except (OSError, RuntimeError) as exc:
+            raise OSError(
+                f"cannot write checkpoint to {target}: {_error_detail(exc)}"
+            ) from None
         logger.info("Saved checkpoint to %s", target)
         return target
 
     def load_checkpoint(self, path: Optional[str] = None) -> Path:
-        """Load checkpoint strictly via ``torch.load(..., weights_only=True)``."""
+        """Load checkpoint strictly via ``torch.load(..., weights_only=True)``.
+
+        Raises ``FileNotFoundError`` for a missing file and ``ValueError`` for a
+        file that cannot be deserialized or does not hold a valid checkpoint
+        payload, each naming the offending file.
+        """
         target = Path(path or self.config.checkpoint_path)
         if not target.exists():
             raise FileNotFoundError(
                 f"Checkpoint not found at {target}. Run with --train first."
             )
-        payload = torch.load(target, map_location=self.device, weights_only=True)
-        self.config = Config(**payload["config"])
-        self.tokenizer = TextTokenizer.from_dict(payload["vocab"])
-        self.standardizer = TabularStandardizer(
-            mean=[float(x) for x in payload["scaler_mean"]],
-            scale=[float(x) for x in payload["scaler_scale"]],
-        )
-        self.model = self._build_model(vocab_size=self.tokenizer.vocab_size)
-        self.model.load_state_dict(payload["model_state_dict"])
+        try:
+            payload = torch.load(target, map_location=self.device, weights_only=True)
+        except (UnpicklingError, EOFError, RuntimeError, OSError, ValueError) as exc:
+            raise ValueError(
+                f"Checkpoint file could not be read: {target} ({_error_detail(exc)})"
+            ) from None
+        if not isinstance(payload, dict):
+            raise ValueError(
+                f"Checkpoint file is not a Fusion Transformer checkpoint: {target}"
+            )
+        missing = [key for key in CHECKPOINT_REQUIRED_KEYS if key not in payload]
+        if missing:
+            raise ValueError(
+                f"Checkpoint file is missing required key(s) "
+                f"{', '.join(missing)}: {target}"
+            )
+        try:
+            self.config = Config(**payload["config"])
+            self.tokenizer = TextTokenizer.from_dict(payload["vocab"])
+            self.standardizer = TabularStandardizer(
+                mean=[float(x) for x in payload["scaler_mean"]],
+                scale=[float(x) for x in payload["scaler_scale"]],
+            )
+            self.model = self._build_model(vocab_size=self.tokenizer.vocab_size)
+            self.model.load_state_dict(payload["model_state_dict"])
+        except (KeyError, TypeError, ValueError, RuntimeError) as exc:
+            raise ValueError(
+                f"Checkpoint file has invalid contents: {target} ({_error_detail(exc)})"
+            ) from None
         self.model.eval()
         logger.info("Loaded checkpoint from %s", target)
         return target

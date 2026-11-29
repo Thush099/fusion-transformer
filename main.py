@@ -144,7 +144,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     run_demo = args.demo or (not args.train and not args.evaluate)
     if run_demo:
-        metrics = pipeline.demo()
+        try:
+            metrics = pipeline.demo()
+        except OSError as exc:
+            parser.error(str(exc))
         print(
             f"\nDemo Complete: accuracy={metrics['accuracy']:.4f}, "
             f"precision={metrics['precision']:.4f}, recall={metrics['recall']:.4f}, "
@@ -153,7 +156,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return exit_code_for(metrics, args.min_macro_f1)
 
     if args.train:
-        summary = pipeline.train()
+        try:
+            summary = pipeline.train()
+        except OSError as exc:
+            parser.error(str(exc))
         m = summary.test_metrics
         print(
             f"\nTraining Complete (checkpoint={summary.checkpoint_path}): "
@@ -167,7 +173,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 return 2
 
     if args.evaluate:
-        m = pipeline.evaluate()
+        try:
+            m = pipeline.evaluate()
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
         print(
             f"\nEvaluation Complete: loss={m['loss']:.4f}, accuracy={m['accuracy']:.4f}, "
             f"precision={m['precision']:.4f}, recall={m['recall']:.4f}, "
