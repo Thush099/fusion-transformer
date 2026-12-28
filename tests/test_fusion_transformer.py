@@ -1,9 +1,9 @@
 """Comprehensive test suite for fusion-transformer."""
 
-from pathlib import Path
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -59,7 +59,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
         ({"seed": True}, "seed must be an integer in [0, 2**32 - 1]"),
     ],
 )
-def test_config_rejects_invalid_model_hyperparameters(overrides: dict[str, object], message: str) -> None:
+def test_config_rejects_invalid_model_hyperparameters(
+    overrides: dict[str, object], message: str
+) -> None:
     with pytest.raises(ValueError, match=re.escape(message)):
         Config(**overrides)  # type: ignore[arg-type]
 
@@ -157,9 +159,7 @@ def test_config_rejects_invalid_model_hyperparameters(overrides: dict[str, objec
         ),
     ],
 )
-def test_model_constructors_reject_degenerate_dimensions(
-    factory: object, message: str
-) -> None:
+def test_model_constructors_reject_degenerate_dimensions(factory: object, message: str) -> None:
     with pytest.raises(ValueError, match=re.escape(message)):
         factory()  # type: ignore[operator]
 
@@ -398,7 +398,9 @@ def test_checkpoint_save_load_weights_only_roundtrip(tmp_path: Path) -> None:
     train_pipe = Pipeline(cfg)
     train_pipe.train(checkpoint_path=str(ckpt_file))
 
-    X_tab, texts, _ = generate_synthetic_data(num_samples=20, num_features=cfg.num_features, seed=99)
+    X_tab, texts, _ = generate_synthetic_data(
+        num_samples=20, num_features=cfg.num_features, seed=99
+    )
     probs_before = train_pipe.predict(X_tab, texts)
 
     # Verify raw torch.load with weights_only=True succeeds without errors.
@@ -460,7 +462,9 @@ def test_cli_train_checkpoint_write_failure_reports_clean_error(tmp_path: Path, 
     target_dir = tmp_path / "occupied"
     target_dir.mkdir()
     with pytest.raises(SystemExit) as excinfo:
-        cli_main(["--train", "--epochs", "1", "--batch-size", "64", "--checkpoint", str(target_dir)])
+        cli_main(
+            ["--train", "--epochs", "1", "--batch-size", "64", "--checkpoint", str(target_dir)]
+        )
     assert excinfo.value.code == 2
     err = capsys.readouterr().err
     assert "cannot write checkpoint" in err and str(target_dir) in err
@@ -495,7 +499,9 @@ def test_tokenizer_synthetic_data_and_metrics() -> None:
 def test_cli_train_evaluate_and_demo(tmp_path: Path) -> None:
     """CLI --train, --evaluate, and --demo commands execute cleanly."""
     ckpt = tmp_path / "cli_model.pt"
-    assert cli_main(["--train", "--epochs", "2", "--batch-size", "64", "--checkpoint", str(ckpt)]) == 0
+    assert (
+        cli_main(["--train", "--epochs", "2", "--batch-size", "64", "--checkpoint", str(ckpt)]) == 0
+    )
     assert ckpt.exists()
     assert cli_main(["--evaluate", "--batch-size", "64", "--checkpoint", str(ckpt)]) == 0
 
@@ -600,7 +606,15 @@ def test_exit_code_rejects_invalid_threshold() -> None:
 
 
 def test_cli_min_macro_f1_gates_the_run(tmp_path: Path) -> None:
-    argv = ["--train", "--epochs", "2", "--batch-size", "64", "--checkpoint", str(tmp_path / "g.pt")]
+    argv = [
+        "--train",
+        "--epochs",
+        "2",
+        "--batch-size",
+        "64",
+        "--checkpoint",
+        str(tmp_path / "g.pt"),
+    ]
     assert cli_main(argv + ["--min-macro-f1", "0.0"]) == 0
     assert cli_main(argv + ["--min-macro-f1", "1.0"]) == 1
 

@@ -2,7 +2,6 @@
 
 import math
 from numbers import Integral, Real
-from typing import Dict, Optional, Tuple
 
 import torch
 import torch.nn as nn
@@ -121,6 +120,7 @@ class SinusoidalPositionalEncoding(nn.Module):
         )
         pe[:, 0::2] = torch.sin(position * div_term)
         pe[:, 1::2] = torch.cos(position * div_term)
+        self.pe: torch.Tensor
         self.register_buffer("pe", pe.unsqueeze(0), persistent=True)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -129,6 +129,14 @@ class SinusoidalPositionalEncoding(nn.Module):
 
 
 class TextTransformerEncoder(nn.Module):
+    d_model: int
+    max_seq_len: int
+    pad_token_id: int
+    embedding: nn.Embedding
+    pos_encoding: SinusoidalPositionalEncoding
+    norm_in: nn.LayerNorm
+    dropout: nn.Dropout
+    encoder: nn.TransformerEncoder
     """Self-contained transformer text encoder operating on deterministic token IDs."""
 
     def __init__(
@@ -153,12 +161,10 @@ class TextTransformerEncoder(nn.Module):
         _require_divisible_heads(d_model, n_heads)
         if (
             isinstance(pad_token_id, bool)
-            or not isinstance(pad_token_id, Integral)
+            or not isinstance(pad_token_id, Integral)  # type: ignore[unreachable]
             or not 0 <= pad_token_id < vocab_size
         ):
-            raise ValueError(
-                f"pad_token_id must be in [0, vocab_size), got {pad_token_id!r}"
-            )
+            raise ValueError(f"pad_token_id must be in [0, vocab_size), got {pad_token_id!r}")
         self.d_model = d_model
         self.max_seq_len = max_seq_len
         self.pad_token_id = pad_token_id
@@ -181,7 +187,7 @@ class TextTransformerEncoder(nn.Module):
             enable_nested_tensor=False,
         )
 
-    def forward(self, input_ids: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+    def forward(self, input_ids: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         if input_ids.ndim != 2:
             raise ValueError(f"Expected input_ids shape (B, L), got {tuple(input_ids.shape)}")
         if input_ids.dtype not in (torch.int32, torch.int64):
@@ -205,6 +211,17 @@ class TextTransformerEncoder(nn.Module):
 
 
 class CrossAttentionFusion(nn.Module):
+    cross_attention: nn.MultiheadAttention
+    reverse_attention: nn.MultiheadAttention
+    norm_tab: nn.LayerNorm
+    norm_txt: nn.LayerNorm
+    dropout: nn.Dropout
+    gate_proj: nn.Linear
+    tab_proj: nn.Linear
+    txt_proj: nn.Linear
+    interaction_proj: nn.Sequential
+    fusion_norm: nn.LayerNorm
+    classifier: nn.Sequential
     """Cross-attention fusion with residual LayerNorm, gated projection, and classifier head."""
 
     def __init__(
@@ -221,7 +238,7 @@ class CrossAttentionFusion(nn.Module):
         _require_divisible_heads(d_model, n_heads)
         if (
             isinstance(num_classes, bool)
-            or not isinstance(num_classes, Integral)
+            or not isinstance(num_classes, Integral)  # type: ignore[unreachable]
             or num_classes < 2
         ):
             raise ValueError(f"num_classes must be >= 2, got {num_classes!r}")
@@ -261,8 +278,8 @@ class CrossAttentionFusion(nn.Module):
         self,
         tab_tokens: torch.Tensor,
         txt_tokens: torch.Tensor,
-        txt_pad_mask: Optional[torch.Tensor] = None,
-    ) -> Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
+        txt_pad_mask: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
         # Tabular tokens attend to non-padded text tokens.
         tab_attended, tab_to_txt_weights = self.cross_attention(
             query=tab_tokens,
@@ -348,7 +365,7 @@ class FusionTransformer(nn.Module):
         x_tabular: torch.Tensor,
         input_ids: torch.Tensor,
         return_attention: bool = False,
-    ) -> torch.Tensor | Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
+    ) -> torch.Tensor | tuple[torch.Tensor, dict[str, torch.Tensor]]:
         tab_tokens = self.tabular_encoder(x_tabular)
         txt_tokens, txt_pad_mask = self.text_encoder(input_ids)
         logits, attn_maps = self.fusion(tab_tokens, txt_tokens, txt_pad_mask=txt_pad_mask)

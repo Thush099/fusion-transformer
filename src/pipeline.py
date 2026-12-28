@@ -1,15 +1,14 @@
 """Training, evaluation, checkpoint serialization, and demo pipeline."""
 
-from dataclasses import asdict, dataclass, field
 import logging
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from pickle import UnpicklingError
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
-from sklearn.model_selection import train_test_split
 import torch
 import torch.nn as nn
+from sklearn.model_selection import train_test_split
 from torch.utils.data import DataLoader
 
 from config import Config
@@ -51,30 +50,30 @@ def _error_detail(exc: BaseException) -> str:
 class TrainingSummary:
     """History and held-out metrics recorded during training."""
 
-    train_losses: List[float]
-    val_losses: List[float]
-    val_metrics: Dict[str, float]
-    test_metrics: Dict[str, float]
+    train_losses: list[float]
+    val_losses: list[float]
+    val_metrics: dict[str, float]
+    test_metrics: dict[str, float]
     checkpoint_path: str
-    val_history: List[Dict[str, float]] = field(default_factory=list)
+    val_history: list[dict[str, float]] = field(default_factory=list)
 
 
 class Pipeline:
     """Manages data preparation, FusionTransformer training, checkpointing, and evaluation."""
 
-    def __init__(self, config: Optional[Config] = None) -> None:
+    def __init__(self, config: Config | None = None) -> None:
         self.config = config or Config()
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.tokenizer: Optional[TextTokenizer] = None
-        self.standardizer: Optional[TabularStandardizer] = None
-        self.model: Optional[FusionTransformer] = None
+        self.tokenizer: TextTokenizer | None = None
+        self.standardizer: TabularStandardizer | None = None
+        self.model: FusionTransformer | None = None
 
     def _prepare_splits(
         self,
-    ) -> Tuple[
-        Tuple[np.ndarray, List[str], np.ndarray],
-        Tuple[np.ndarray, List[str], np.ndarray],
-        Tuple[np.ndarray, List[str], np.ndarray],
+    ) -> tuple[
+        tuple[np.ndarray, list[str], np.ndarray],
+        tuple[np.ndarray, list[str], np.ndarray],
+        tuple[np.ndarray, list[str], np.ndarray],
     ]:
         X_tab, X_text, y = generate_synthetic_data(
             num_samples=self.config.num_samples,
@@ -97,7 +96,7 @@ class Pipeline:
             random_state=self.config.seed,
         )
 
-        def gather(idx: np.ndarray) -> Tuple[np.ndarray, List[str], np.ndarray]:
+        def gather(idx: np.ndarray) -> tuple[np.ndarray, list[str], np.ndarray]:
             return X_tab[idx], [X_text[int(i)] for i in idx], y[idx]
 
         return gather(train_idx), gather(val_idx), gather(test_idx)
@@ -105,7 +104,7 @@ class Pipeline:
     def _build_loader(
         self,
         X_tab_np: np.ndarray,
-        texts: List[str],
+        texts: list[str],
         y_np: np.ndarray,
         shuffle: bool,
     ) -> DataLoader:
@@ -140,7 +139,7 @@ class Pipeline:
         return model.to(self.device)
 
     @torch.no_grad()
-    def evaluate_loader(self, loader: DataLoader) -> Tuple[float, Dict[str, float], np.ndarray]:
+    def evaluate_loader(self, loader: DataLoader) -> tuple[float, dict[str, float], np.ndarray]:
         """Evaluate ``self.model`` over a DataLoader and return loss, metrics, and probabilities."""
         if self.model is None:
             raise RuntimeError("Model has not been built or loaded")
@@ -148,8 +147,8 @@ class Pipeline:
         loss_fn = nn.CrossEntropyLoss()
         total_loss = 0.0
         total_examples = 0
-        all_probs: List[np.ndarray] = []
-        all_labels: List[np.ndarray] = []
+        all_probs: list[np.ndarray] = []
+        all_labels: list[np.ndarray] = []
 
         for x_tab, input_ids, labels in loader:
             x_tab = x_tab.to(self.device)
@@ -172,7 +171,7 @@ class Pipeline:
         metrics = compute_classification_metrics(y_true, y_prob)
         return avg_loss, metrics, y_prob
 
-    def save_checkpoint(self, path: Optional[str] = None) -> Path:
+    def save_checkpoint(self, path: str | None = None) -> Path:
         """Save model weights, config, vocabulary, and scaler statistics safely.
 
         Raises ``OSError`` when the checkpoint cannot be written.
@@ -191,13 +190,11 @@ class Pipeline:
             target.parent.mkdir(parents=True, exist_ok=True)
             torch.save(payload, target)
         except (OSError, RuntimeError) as exc:
-            raise OSError(
-                f"cannot write checkpoint to {target}: {_error_detail(exc)}"
-            ) from None
+            raise OSError(f"cannot write checkpoint to {target}: {_error_detail(exc)}") from None
         logger.info("Saved checkpoint to %s", target)
         return target
 
-    def load_checkpoint(self, path: Optional[str] = None) -> Path:
+    def load_checkpoint(self, path: str | None = None) -> Path:
         """Load checkpoint strictly via ``torch.load(..., weights_only=True)``.
 
         Raises ``FileNotFoundError`` for a missing file and ``ValueError`` for a
@@ -206,9 +203,7 @@ class Pipeline:
         """
         target = Path(path or self.config.checkpoint_path)
         if not target.exists():
-            raise FileNotFoundError(
-                f"Checkpoint not found at {target}. Run with --train first."
-            )
+            raise FileNotFoundError(f"Checkpoint not found at {target}. Run with --train first.")
         try:
             payload = torch.load(target, map_location=self.device, weights_only=True)
         except (UnpicklingError, EOFError, RuntimeError, OSError, ValueError) as exc:
@@ -216,14 +211,11 @@ class Pipeline:
                 f"Checkpoint file could not be read: {target} ({_error_detail(exc)})"
             ) from None
         if not isinstance(payload, dict):
-            raise ValueError(
-                f"Checkpoint file is not a Fusion Transformer checkpoint: {target}"
-            )
+            raise ValueError(f"Checkpoint file is not a Fusion Transformer checkpoint: {target}")
         missing = [key for key in CHECKPOINT_REQUIRED_KEYS if key not in payload]
         if missing:
             raise ValueError(
-                f"Checkpoint file is missing required key(s) "
-                f"{', '.join(missing)}: {target}"
+                f"Checkpoint file is missing required key(s) {', '.join(missing)}: {target}"
             )
         try:
             self.config = Config(**payload["config"])
@@ -242,12 +234,10 @@ class Pipeline:
         logger.info("Loaded checkpoint from %s", target)
         return target
 
-    def train(self, checkpoint_path: Optional[str] = None) -> TrainingSummary:
+    def train(self, checkpoint_path: str | None = None) -> TrainingSummary:
         """Train FusionTransformer on synthetic multimodal splits and save the best checkpoint."""
         set_seed(self.config.seed)
-        (X_tr, txt_tr, y_tr), (X_val, txt_val, y_val), (X_te, txt_te, y_te) = (
-            self._prepare_splits()
-        )
+        (X_tr, txt_tr, y_tr), (X_val, txt_val, y_val), (X_te, txt_te, y_te) = self._prepare_splits()
 
         self.standardizer = TabularStandardizer.fit(X_tr)
         self.tokenizer = TextTokenizer().fit(txt_tr)
@@ -268,11 +258,11 @@ class Pipeline:
         )
         loss_fn = nn.CrossEntropyLoss()
 
-        train_losses: List[float] = []
-        val_losses: List[float] = []
-        val_history: List[Dict[str, float]] = []
+        train_losses: list[float] = []
+        val_losses: list[float] = []
+        val_history: list[dict[str, float]] = []
         best_val_f1 = -1.0
-        best_state: Optional[Dict[str, torch.Tensor]] = None
+        best_state: dict[str, torch.Tensor] | None = None
         epochs_without_improvement = 0
 
         for epoch in range(1, self.config.num_epochs + 1):
@@ -325,10 +315,7 @@ class Pipeline:
                 val_metrics["roc_auc"],
             )
 
-            if (
-                self.config.patience > 0
-                and epochs_without_improvement >= self.config.patience
-            ):
+            if self.config.patience > 0 and epochs_without_improvement >= self.config.patience:
                 logger.info(
                     "Early stopping at epoch %02d (no val macro_f1 improvement for %d epochs)",
                     epoch,
@@ -360,7 +347,7 @@ class Pipeline:
             checkpoint_path=str(saved_path),
         )
 
-    def evaluate(self, checkpoint_path: Optional[str] = None) -> Dict[str, float]:
+    def evaluate(self, checkpoint_path: str | None = None) -> dict[str, float]:
         """Load a saved checkpoint and evaluate on the held-out test split."""
         self.load_checkpoint(checkpoint_path)
         _, _, (X_te, txt_te, y_te) = self._prepare_splits()
@@ -379,7 +366,7 @@ class Pipeline:
         return metrics
 
     @torch.no_grad()
-    def predict(self, X_tabular: np.ndarray, texts: List[str]) -> np.ndarray:
+    def predict(self, X_tabular: np.ndarray, texts: list[str]) -> np.ndarray:
         """Run inference and return class probabilities of shape ``(N, num_classes)``."""
         if self.model is None or self.tokenizer is None or self.standardizer is None:
             raise RuntimeError("Model, tokenizer, and standardizer must be loaded first")
@@ -391,7 +378,7 @@ class Pipeline:
         logits = self.model(x_tab_t, input_ids)
         return torch.softmax(logits, dim=-1).cpu().numpy()
 
-    def demo(self, num_examples: int = 3) -> Dict[str, float]:
+    def demo(self, num_examples: int = 3) -> dict[str, float]:
         """Train, evaluate, and print sample multimodal predictions end-to-end."""
         summary = self.train()
         _, _, (X_te, txt_te, y_te) = self._prepare_splits()

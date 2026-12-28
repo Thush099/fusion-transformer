@@ -1,12 +1,13 @@
 """Deterministic tokenization, multimodal dataset synthesis, and evaluation metrics."""
 
-from dataclasses import dataclass
 import logging
 import random
 import re
-from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 
 import numpy as np
+import torch
 from sklearn.metrics import (
     accuracy_score,
     f1_score,
@@ -14,12 +15,11 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
 )
-import torch
 from torch.utils.data import Dataset
 
 _TOKEN_PATTERN = re.compile(r"[a-z0-9']+")
 
-_ADVERSE_CLAUSES: List[Tuple[str, float]] = [
+_ADVERSE_CLAUSES: list[tuple[str, float]] = [
     ("repeated late notices reported", 1.35),
     ("escalated compliance flag active", 1.55),
     ("unexpected cashflow shortfall observed", 1.45),
@@ -28,14 +28,14 @@ _ADVERSE_CLAUSES: List[Tuple[str, float]] = [
     ("missed covenant milestone recorded", 1.40),
 ]
 
-_MODERATE_CLAUSES: List[Tuple[str, float]] = [
+_MODERATE_CLAUSES: list[tuple[str, float]] = [
     ("minor billing variance noted", 0.55),
     ("delayed invoice settlement pending", 0.65),
     ("tight operating margin observed", 0.50),
     ("temporary liquidity dip flagged", 0.60),
 ]
 
-_MITIGATING_CLAUSES: List[Tuple[str, float]] = [
+_MITIGATING_CLAUSES: list[tuple[str, float]] = [
     ("verified collateral coverage confirmed", -1.30),
     ("consistent repayment history maintained", -1.45),
     ("strong liquidity reserve available", -1.35),
@@ -44,7 +44,7 @@ _MITIGATING_CLAUSES: List[Tuple[str, float]] = [
     ("zero dispute record sustained", -1.50),
 ]
 
-_NEUTRAL_CLAUSES: List[str] = [
+_NEUTRAL_CLAUSES: list[str] = [
     "quarterly account review completed",
     "standard telemetry profile logged",
     "routine documentation check passed",
@@ -82,29 +82,29 @@ class TextTokenizer:
     UNK_ID = 1
     CLS_ID = 2
 
-    def __init__(self, vocab: Optional[Mapping[str, int]] = None) -> None:
+    def __init__(self, vocab: Mapping[str, int] | None = None) -> None:
         if vocab is None:
-            self.token_to_id: Dict[str, int] = {
+            self.token_to_id: dict[str, int] = {
                 self.PAD_TOKEN: self.PAD_ID,
                 self.UNK_TOKEN: self.UNK_ID,
                 self.CLS_TOKEN: self.CLS_ID,
             }
         else:
             self.token_to_id = {str(k): int(v) for k, v in vocab.items()}
-        self.id_to_token: Dict[int, str] = {idx: tok for tok, idx in self.token_to_id.items()}
+        self.id_to_token: dict[int, str] = {idx: tok for tok, idx in self.token_to_id.items()}
 
     @property
     def vocab_size(self) -> int:
         return len(self.token_to_id)
 
     @staticmethod
-    def tokenize(text: str) -> List[str]:
+    def tokenize(text: str) -> list[str]:
         """Split lowercased text into deterministic alphanumeric tokens."""
         return _TOKEN_PATTERN.findall(text.lower())
 
     def fit(self, texts: Sequence[str], min_freq: int = 1) -> "TextTokenizer":
         """Build vocabulary deterministically from a training corpus."""
-        counts: Dict[str, int] = {}
+        counts: dict[str, int] = {}
         for text in texts:
             for tok in self.tokenize(text):
                 counts[tok] = counts.get(tok, 0) + 1
@@ -125,7 +125,7 @@ class TextTokenizer:
         self.id_to_token = {idx: tok for tok, idx in self.token_to_id.items()}
         return self
 
-    def encode(self, text: str, max_len: int = 32) -> List[int]:
+    def encode(self, text: str, max_len: int = 32) -> list[int]:
         """Encode one text string into fixed-length token IDs starting with <cls>."""
         if max_len < 2:
             raise ValueError(f"max_len must be >= 2, got {max_len}")
@@ -140,7 +140,7 @@ class TextTokenizer:
         encoded = [self.encode(text, max_len=max_len) for text in texts]
         return torch.tensor(encoded, dtype=torch.long)
 
-    def to_dict(self) -> Dict[str, int]:
+    def to_dict(self) -> dict[str, int]:
         """Export vocabulary mapping as primitive dict for safe serialization."""
         return dict(self.token_to_id)
 
@@ -168,7 +168,7 @@ class MultimodalDataset(Dataset):
     def __len__(self) -> int:
         return int(self.labels.shape[0])
 
-    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         return self.X_tabular[idx], self.input_ids[idx], self.labels[idx]
 
 
@@ -176,8 +176,8 @@ class MultimodalDataset(Dataset):
 class TabularStandardizer:
     """Simple tensor-friendly feature standardizer compatible with weights_only checkpoints."""
 
-    mean: List[float]
-    scale: List[float]
+    mean: list[float]
+    scale: list[float]
 
     @classmethod
     def fit(cls, X: np.ndarray) -> "TabularStandardizer":
@@ -213,7 +213,7 @@ def generate_synthetic_data(
     num_samples: int = 1200,
     num_features: int = 10,
     seed: int = 42,
-) -> Tuple[np.ndarray, List[str], np.ndarray]:
+) -> tuple[np.ndarray, list[str], np.ndarray]:
     """Generate synthetic tabular+text pairs where BOTH modalities jointly determine the label.
 
     The target combines continuous tabular signals, semantic text risk/mitigation clauses,
@@ -238,7 +238,7 @@ def generate_synthetic_data(
         - 0.35 * X_tabular[:, 4]
     )
 
-    texts: List[str] = []
+    texts: list[str] = []
     text_scores = np.zeros(num_samples, dtype=np.float64)
 
     for i in range(num_samples):
@@ -279,7 +279,7 @@ def generate_synthetic_data(
 def compute_classification_metrics(
     y_true: np.ndarray,
     y_prob: np.ndarray,
-) -> Dict[str, float]:
+) -> dict[str, float]:
     """Compute Accuracy, Macro Precision, Macro Recall, Macro-F1, and ROC-AUC."""
     y_pred = y_prob.argmax(axis=1)
     metrics = {

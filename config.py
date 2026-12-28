@@ -1,7 +1,7 @@
 """Configuration dataclass for the multimodal Fusion Transformer."""
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 
 
 @dataclass
@@ -71,9 +71,7 @@ class Config:
             or not isinstance(self.seed, int)
             or not 0 <= self.seed <= 2**32 - 1
         ):
-            raise ValueError(
-                f"seed must be an integer in [0, 2**32 - 1], got {self.seed!r}"
-            )
+            raise ValueError(f"seed must be an integer in [0, 2**32 - 1], got {self.seed!r}")
         if self.val_size <= 0 or self.test_size <= 0 or (self.val_size + self.test_size) >= 1.0:
             raise ValueError("val_size and test_size must be positive and sum to < 1.0")
 

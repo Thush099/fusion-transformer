@@ -2,9 +2,10 @@
 
 import argparse
 import csv
+import logging
 import math
 import sys
-from typing import Optional, Sequence
+from collections.abc import Sequence
 
 from config import Config
 from src.pipeline import Pipeline, TrainingSummary
@@ -60,7 +61,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def exit_code_for(metrics: dict, min_macro_f1: Optional[float]) -> int:
+def exit_code_for(metrics: dict, min_macro_f1: float | None) -> int:
     """Map reported metrics to a process exit code under a macro F1 gate.
 
     Returns 0 when no threshold is given or the run's macro F1 meets it, and 1
@@ -70,10 +71,7 @@ def exit_code_for(metrics: dict, min_macro_f1: Optional[float]) -> int:
     if min_macro_f1 is None:
         return 0
     if not math.isfinite(min_macro_f1) or not 0.0 <= min_macro_f1 <= 1.0:
-        raise ValueError(
-            "min_macro_f1 must be a finite value in [0, 1]; "
-            f"got {min_macro_f1!r}"
-        )
+        raise ValueError(f"min_macro_f1 must be a finite value in [0, 1]; got {min_macro_f1!r}")
     return 1 if metrics["macro_f1"] < min_macro_f1 else 0
 
 
@@ -93,7 +91,7 @@ def write_curves_csv(summary: TrainingSummary, path: str) -> None:
         writer = csv.writer(fh)
         writer.writerow(CURVES_CSV_FIELDS)
         for i, (train_loss, val_loss) in enumerate(
-            zip(summary.train_losses, summary.val_losses), start=1
+            zip(summary.train_losses, summary.val_losses, strict=False), start=1
         ):
             v = summary.val_history[i - 1] if i - 1 < len(summary.val_history) else {}
             writer.writerow(
@@ -108,7 +106,7 @@ def write_curves_csv(summary: TrainingSummary, path: str) -> None:
             )
 
 
-def _export_curves(summary: TrainingSummary, path: str) -> Optional[str]:
+def _export_curves(summary: TrainingSummary, path: str) -> str | None:
     try:
         write_curves_csv(summary, path)
     except OSError as exc:
@@ -116,7 +114,10 @@ def _export_curves(summary: TrainingSummary, path: str) -> Optional[str]:
     return None
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+logger = logging.getLogger("fusion_transformer")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
     """Execute requested train, evaluate, or demo workflow."""
     setup_logger()
     parser = build_parser()
@@ -124,9 +125,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.min_macro_f1 is not None and (
         not math.isfinite(args.min_macro_f1) or not 0.0 <= args.min_macro_f1 <= 1.0
     ):
-        parser.error(
-            f"--min-macro-f1 must be a finite value in [0, 1]; got {args.min_macro_f1!r}"
-        )
+        parser.error(f"--min-macro-f1 must be a finite value in [0, 1]; got {args.min_macro_f1!r}")
     if args.curves_csv and not args.train:
         parser.error("--curves-csv requires --train")
     try:
